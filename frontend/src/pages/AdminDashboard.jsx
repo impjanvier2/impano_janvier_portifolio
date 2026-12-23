@@ -94,6 +94,25 @@ function getErrorMessage(error) {
     : "An unknown error occurred.";
 }
 
+function withTimeout(promise, step, milliseconds = 15000) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`${step} timed out. Check your Supabase connection.`));
+    }, milliseconds);
+
+    Promise.resolve(promise).then(
+      (result) => {
+        clearTimeout(timer);
+        resolve(result);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      }
+    );
+  });
+}
+
 export default function AdminDashboard() {
   const navigate = useNavigate();
 
@@ -111,8 +130,10 @@ export default function AdminDashboard() {
   const [skillSaving, setSkillSaving] = useState(false);
   const [deletingSkillId, setDeletingSkillId] = useState(null);
   const [deletingCertificateId, setDeletingCertificateId] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
+ const [loading, setLoading] = useState(true);
+const [authorized, setAuthorized] = useState(false);
+const [authStep, setAuthStep] = useState("Starting...");
+const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState(null);
   const [publishingId, setPublishingId] = useState(null);
   const [editingId, setEditingId] = useState(null);
@@ -177,56 +198,152 @@ export default function AdminDashboard() {
     setCertificates(withUrls);
   }, []);
 
-  useEffect(() => {
-    let active = true;
+  
 
-    async function initialize() {
-      try {
-        const { data, error: authError } =
-          await supabase.auth.getUser();
 
-        if (authError || !data.user) {
-          navigate("/admin/login", { replace: true });
-          return;
-        }
+useEffect(() => {
+  let active = true;
 
-        const { data: admin, error: adminError } = await supabase
+  async function initialize() {
+    try {
+      setError("");
+      setAuthStep("Checking login session...");
+
+      // 1. Check authenticated user
+      const {
+        data: { user },
+        error: authError,
+      } = await withTimeout(
+        supabase.auth.getUser(),
+        "Checking login session"
+      );
+
+      if (authError) throw authError;
+
+      if (!user) {
+        navigate("/system-gateway-20/login", { replace: true });
+        return;
+      }
+
+      if (!active) return;
+
+      // 2. Check admin authorization
+      setAuthStep("Checking admin permissions...");
+
+      const { data: admin, error: adminError } = await withTimeout(
+        supabase
           .from("admin_users")
           .select("user_id")
-          .eq("user_id", data.user.id)
-          .maybeSingle();
+          .eq("user_id", user.id)
+          .maybeSingle(),
+        "Checking admin permissions"
+      );
 
-        if (adminError) throw adminError;
+      if (adminError) throw adminError;
 
-        if (!admin) {
-          await supabase.auth.signOut();
-          navigate("/admin/login", { replace: true });
-          return;
-        }
+      if (!admin) {
+        throw new Error(
+          "This account is not registered in admin_users."
+        );
+      }
 
-        if (!active) return;
+      if (!active) return;
 
-        setAdminEmail(data.user.email || "Admin");
-        await loadProjects();
-        await loadSkills();
-        await loadCertificates();
-      } catch (err) {
-        if (active) {
-          setError(
-            `Failed to open Dashboard: ${getErrorMessage(err)}`
-          );
-        }
-      } finally {
-        if (active) setLoading(false);
+      // 3. Check verified TOTP
+      setAuthStep("Checking authenticator factor...");
+
+      const { data: factors, error: factorsError } =
+        await withTimeout(
+          supabase.auth.mfa.listFactors(),
+          "Checking authenticator factor"
+        );
+
+      if (factorsError) throw factorsError;
+
+      const verifiedFactor = factors.totp?.find(
+        (factor) => factor.status === "verified"
+      );
+
+      if (!verifiedFactor) {
+        navigate("/admin/setup-mfa", { replace: true });
+        return;
+      }
+
+      if (!active) return;
+
+      // 4. Check AAL2
+      setAuthStep("Verifying MFA security level...");
+
+      const { data: assurance, error: assuranceError } =
+        await withTimeout(
+          supabase.auth.mfa.getAuthenticatorAssuranceLevel(),
+          "Checking MFA security level"
+        );
+
+      if (assuranceError) throw assuranceError;
+
+      if (assurance.currentLevel !== "aal2") {
+        navigate("/admin/verify-mfa", { replace: true });
+        return;
+      }
+
+      if (!active) return;
+
+      // 5. Load dashboard information
+      setAdminEmail(user.email || "Admin");
+
+      setAuthStep("Loading projects...");
+      const projectsLoaded = await withTimeout(
+        loadProjects(),
+        "Loading projects"
+      );
+
+      if (!projectsLoaded) {
+        throw new Error("Could not load projects. Check project RLS.");
+      }
+
+      if (!active) return;
+
+      setAuthStep("Loading skills...");
+      await withTimeout(loadSkills(), "Loading skills");
+
+      if (!active) return;
+
+      setAuthStep("Loading certificates...");
+      await withTimeout(
+        loadCertificates(),
+        "Loading certificates"
+      );
+
+      if (!active) return;
+
+      setAuthorized(true);
+      setAuthStep("Access granted.");
+
+    } catch (err) {
+      console.error("ADMIN DASHBOARD INITIALIZATION ERROR:", err);
+
+      if (active) {
+        setAuthorized(false);
+        setError(
+          `Failed to open Dashboard: ${getErrorMessage(err)}`
+        );
+      }
+
+    } finally {
+      if (active) {
+        setLoading(false);
       }
     }
+  }
 
-    initialize();
+  initialize();
 
-    return () => {
-      active = false;
-    };
-  }, [navigate, loadProjects, loadSkills, loadCertificates]);
+  return () => {
+    active = false;
+  };
+}, [navigate, loadProjects, loadSkills, loadCertificates]);
+
 
   function resetForm() {
     setEditingId(null);
@@ -804,7 +921,7 @@ export default function AdminDashboard() {
       return;
     }
 
-    navigate("/admin/login", { replace: true });
+    navigate("/system-gateway-20/login", { replace: true });
   }
 
   async function handleRefresh() {
@@ -819,14 +936,46 @@ export default function AdminDashboard() {
     }
   }
 
-  if (loading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-950 text-slate-200">
-        <LoaderCircle className="mr-3 animate-spin" />
-        Opening Dashboard...
-      </div>
-    );
-  }
+if (loading) {
+  return (
+    <div className="flex min-h-screen flex-col items-center justify-center bg-slate-950 text-white">
+      <LoaderCircle className="mb-4 animate-spin" size={35} />
+
+      <p className="font-semibold">
+        Verifying admin access...
+      </p>
+
+      <p className="mt-3 text-sm text-slate-400">
+        {authStep}
+      </p>
+    </div>
+  );
+}
+
+
+ if (!authorized) {
+  return (
+    <div className="flex min-h-screen flex-col items-center justify-center bg-slate-950 px-4 text-center text-white">
+      <h1 className="text-xl font-bold">
+        Access Denied
+      </h1>
+
+      <p className="mt-3 text-sm text-slate-400">
+        {error || "You are not authorized to access this dashboard."}
+      </p>
+
+      <button
+        onClick={async () => {
+          await supabase.auth.signOut();
+          navigate("/system-gateway-20/login", { replace: true });
+        }}
+        className="mt-6 rounded-lg bg-emerald-600 px-6 py-3 font-semibold hover:bg-emerald-700"
+      >
+        Return to Login
+      </button>
+    </div>
+  );
+}
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100 md:flex">

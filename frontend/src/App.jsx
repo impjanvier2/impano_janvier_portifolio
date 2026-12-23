@@ -11,7 +11,6 @@ import {
   ExternalLink,
   Globe,
   MessageCircle,
-  User,
   Briefcase,
   GraduationCap,
   Menu,
@@ -26,8 +25,8 @@ import AdminLogin from "./pages/AdminLogin";
 import AdminDashboard from "./pages/AdminDashboard";
 import { supabase } from "./lib/supabase";
 import { useEffect, useState } from "react";
-
-
+import MFASetup from "./pages/MFASetup";
+import VerifyMFA from "./pages/VerifyMFA";
 
 function PortfolioHome()  {
 
@@ -359,13 +358,7 @@ useEffect(() => {
 
           
 <div className="hidden items-center gap-3 md:flex">
-  <a
-    href="/admin/login"
-    className="inline-flex items-center gap-2 rounded-xl border border-slate-700 px-4 py-2.5 text-sm font-semibold text-slate-200 transition hover:border-blue-500 hover:text-blue-400"
-  >
-    <User size={17} />
-    Admin Login
-  </a>
+ 
 
   <a
     href="#contact"
@@ -422,14 +415,6 @@ useEffect(() => {
                   
                 ))}
                 
-<a
-  href="/admin/login"
-  onClick={closeMenu}
-  className="inline-flex items-center gap-2 rounded-xl border border-slate-700 px-4 py-3 font-semibold text-blue-400 transition hover:border-blue-500 hover:bg-slate-900"
->
-  <User size={18} />
-  Admin Login
-</a>
 
               </div>
             </div>
@@ -536,12 +521,8 @@ useEffect(() => {
 
               <div className="relative overflow-hidden rounded-3xl border border-slate-800 bg-slate-900/90 shadow-2xl">
                 <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
-                  <div className="flex gap-2">
-                    <span className="h-3 w-3 rounded-full bg-red-400" />
-                    <span className="h-3 w-3 rounded-full bg-yellow-400" />
-                    <span className="h-3 w-3 rounded-full bg-green-400" />
-                  </div>
-                  <span className="font-mono text-xs text-slate-500">
+                  
+                  <span className="font-mono text-xs text-blue-400">
                     developer.js
                   </span>
                 </div>
@@ -607,7 +588,7 @@ useEffect(() => {
 
                 <div className="flex items-center justify-between border-t border-slate-800 px-6 py-4 text-xs text-slate-500">
                   <span>Made with curiosity</span>
-                  <span className="text-emerald-400">● Ready to build</span>
+                  <span className="text-blue-400"> 👩🏾‍💻 Ready to build</span>
                 </div>
               </div>
 
@@ -1051,9 +1032,11 @@ function App() {
     <BrowserRouter>
       <Routes>
         <Route path="/" element={<PortfolioHome />} />
-        <Route path="/admin/login" element={<AdminLogin />} />
+       <Route path="/system-gateway-20" element={<AdminLogin />} />
         <Route path="/admin" element={<AdminDashboard />} />
         <Route path="*" element={<PortfolioHome />} />
+        <Route path="/admin/setup-mfa" element={<MFASetup />} />
+        <Route path="/admin/verify-mfa" element={<VerifyMFA />} />
       </Routes>
     </BrowserRouter>
   );
